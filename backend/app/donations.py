@@ -126,3 +126,13 @@ def cancel(donation_id: int, user: User = Depends(require_role(Role.donor))):
         db.commit()
         db.refresh(donation)
         return DonationOut.model_validate(donation, from_attributes=True)
+
+
+@router.get("/claimed", response_model=list[DonationOut])
+def claimed(org: Organisation = Depends(verified_ngo)):
+    query = (select(Donation)
+             .join(Claim, Claim.donation_id == Donation.id)
+             .where(Claim.organisation_id == org.id))
+    with Session(engine) as db:
+        return [DonationOut.model_validate(d, from_attributes=True)
+                for d in db.scalars(query)]

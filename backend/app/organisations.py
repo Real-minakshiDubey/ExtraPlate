@@ -76,3 +76,9 @@ def verified_ngo(user: User = Depends(require_role(Role.ngo))) -> Organisation:
     if not org or org.status != OrgStatus.approved:
         raise HTTPException(403, "NGO is not verified")
     return org
+
+@router.get("/organisations/me", response_model=OrgOut | None)
+def my_org(user: User = Depends(require_role(Role.ngo))):
+    with Session(engine) as db:
+        org = db.scalar(select(Organisation).where(Organisation.user_id == user.id))
+        return to_out(org) if org else None
