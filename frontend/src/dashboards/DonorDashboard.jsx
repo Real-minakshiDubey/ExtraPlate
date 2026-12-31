@@ -450,6 +450,7 @@ export default function DonorDashboard({ token, userName, onAuthError }) {
                   onChange={(lat, lng) =>
                     setForm((prev) => ({ ...prev, latitude: lat, longitude: lng }))
                   }
+                  onAddress={(address) => updateField("address", address)}
                 />
               </div>
             </div>

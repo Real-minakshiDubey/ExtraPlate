@@ -10,6 +10,8 @@ const DEFAULT_CENTER = [22.9734, 78.6569];
 const DEFAULT_ZOOM = 5;
 const PIN_ZOOM = 15;
 const GPS_ZOOM = 16;
+const NOMINATIM_MIN_INTERVAL_MS = 1000;
+const MAX_ADDRESS_LENGTH = 300;
 
 const pinIcon = L.icon({
   iconRetinaUrl: markerIcon2x,
@@ -41,12 +43,18 @@ function parseCoordPair(latStr, lngStr) {
   return [lat, lng];
 }
 
-export default function LocationPicker({ lat = "", lng = "", onChange }) {
+export default function LocationPicker({ lat = "", lng = "", onChange, onAddress }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const markerRef = useRef(null);
   const onChangeRef = useRef(onChange);
+  const onAddressRef = useRef(onAddress);
   const skipNextPanRef = useRef(false);
+  const reverseSeqRef = useRef(0);
+  const reverseTimerRef = useRef(null);
+  const reverseAbortRef = useRef(null);
+  const lastNominatimAtRef = useRef(0);
+  const mountedRef = useRef(true);
 
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -57,6 +65,90 @@ export default function LocationPicker({ lat = "", lng = "", onChange }) {
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  useEffect(() => {
+    onAddressRef.current = onAddress;
+  }, [onAddress]);
+
+  const cancelReverseGeocode = useRef(() => {
+    reverseSeqRef.current += 1;
+    if (reverseTimerRef.current) {
+      window.clearTimeout(reverseTimerRef.current);
+      reverseTimerRef.current = null;
+    }
+    if (reverseAbortRef.current) {
+      reverseAbortRef.current.abort();
+      reverseAbortRef.current = null;
+    }
+  });
+
+  const reverseGeocode = useRef((targetLat, targetLng) => {
+    if (!onAddressRef.current) return;
+
+    cancelReverseGeocode.current();
+    const seq = reverseSeqRef.current;
+
+    const runLookup = async () => {
+      if (!mountedRef.current || seq !== reverseSeqRef.current) return;
+
+      const controller = new AbortController();
+      reverseAbortRef.current = controller;
+      lastNominatimAtRef.current = Date.now();
+
+      try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+          targetLat
+        )}&lon=${encodeURIComponent(targetLng)}`;
+        const res = await fetch(url, {
+          headers: {
+            Accept: "application/json",
+          },
+          signal: controller.signal,
+        });
+
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const data = await res.json();
+        if (!mountedRef.current || seq !== reverseSeqRef.current) return;
+
+        const addressText =
+          typeof data?.display_name === "string"
+            ? data.display_name.trim().slice(0, MAX_ADDRESS_LENGTH)
+            : "";
+
+        if (!addressText) {
+          setStatus("Could not look up the address. You can edit it manually.");
+          return;
+        }
+
+        onAddressRef.current?.(addressText);
+        setError("");
+        setStatus("Address updated from the pin. You can add a house number or landmark.");
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        if (!mountedRef.current || seq !== reverseSeqRef.current) return;
+        setStatus("Could not look up the address. Keeping the current one.");
+      } finally {
+        if (reverseAbortRef.current === controller) {
+          reverseAbortRef.current = null;
+        }
+      }
+    };
+
+    const elapsed = Date.now() - lastNominatimAtRef.current;
+    const waitMs = Math.max(0, NOMINATIM_MIN_INTERVAL_MS - elapsed);
+
+    if (waitMs > 0) {
+      reverseTimerRef.current = window.setTimeout(() => {
+        reverseTimerRef.current = null;
+        runLookup();
+      }, waitMs);
+    } else {
+      runLookup();
+    }
+  });
 
   const placeOrMoveMarker = useRef((coords, shouldPan = false, zoom = null) => {
     const map = mapRef.current;
@@ -81,8 +173,9 @@ export default function LocationPicker({ lat = "", lng = "", onChange }) {
         const pos = marker.getLatLng();
         skipNextPanRef.current = true;
         setError("");
-        setStatus("Pin adjusted. Check that it sits on your exact entrance.");
+        setStatus("Pin adjusted. Looking up address…");
         onChangeRef.current?.(pos.lat.toFixed(6), pos.lng.toFixed(6));
+        reverseGeocode.current(pos.lat, pos.lng);
       });
       markerRef.current = marker;
     }
@@ -121,8 +214,9 @@ export default function LocationPicker({ lat = "", lng = "", onChange }) {
       skipNextPanRef.current = true;
       placeOrMoveMarker.current([nextLat, nextLng], false);
       setError("");
-      setStatus("Pin dropped. You can drag it to fine-tune the spot.");
+      setStatus("Pin dropped. Looking up address…");
       onChangeRef.current?.(nextLat.toFixed(6), nextLng.toFixed(6));
+      reverseGeocode.current(nextLat, nextLng);
     });
 
     // Ensure proper sizing inside modals and on mobile viewport changes
@@ -138,7 +232,12 @@ export default function LocationPicker({ lat = "", lng = "", onChange }) {
       map.invalidateSize();
     }, 200);
 
+    const cancelLookup = cancelReverseGeocode.current;
+    mountedRef.current = true;
+
     return () => {
+      mountedRef.current = false;
+      cancelLookup();
       window.clearTimeout(timer);
       resizeObserver?.disconnect();
       map.remove();
@@ -153,6 +252,7 @@ export default function LocationPicker({ lat = "", lng = "", onChange }) {
   useEffect(() => {
     const coords = parseCoordPair(lat, lng);
     if (!coords) {
+      cancelReverseGeocode.current();
       placeOrMoveMarker.current(null, false);
       return;
     }
@@ -194,6 +294,7 @@ export default function LocationPicker({ lat = "", lng = "", onChange }) {
         } else {
           setStatus(`GPS accuracy is about ${metres} m. Check the pin position.`);
         }
+        reverseGeocode.current(pos.coords.latitude, pos.coords.longitude);
       },
       (err) => {
         setLocating(false);
@@ -231,6 +332,7 @@ export default function LocationPicker({ lat = "", lng = "", onChange }) {
     setStatus("");
 
     try {
+      lastNominatimAtRef.current = Date.now();
       const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&limit=1&q=${encodeURIComponent(
         trimmed
       )}`;
@@ -264,6 +366,7 @@ export default function LocationPicker({ lat = "", lng = "", onChange }) {
       placeOrMoveMarker.current([nextLatNum, nextLngNum], true, PIN_ZOOM);
       onChangeRef.current?.(nextLat, nextLng);
       setStatus(`Found: ${match.display_name}. Drag the pin if you need to adjust.`);
+      reverseGeocode.current(nextLatNum, nextLngNum);
     } catch {
       setError("Search failed. Please check your connection and try again.");
     } finally {

@@ -338,6 +338,7 @@ export default function NgoDashboard({ token, onAuthError }) {
             lat={orgForm.latitude}
             lng={orgForm.longitude}
             onChange={(lat, lng) => setOrgForm((p) => ({ ...p, latitude: lat, longitude: lng }))}
+            onAddress={(address) => setOrgForm((p) => ({ ...p, address }))}
           />
         </div>
         <div className="field">
@@ -446,6 +447,7 @@ export default function NgoDashboard({ token, onAuthError }) {
                       longitude: lng,
                     }))
                   }
+                  onAddress={(address) => setOrgForm((p) => ({ ...p, address }))}
                 />
               </div>
 
