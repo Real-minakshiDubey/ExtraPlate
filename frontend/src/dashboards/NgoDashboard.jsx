@@ -14,6 +14,7 @@ import {
 } from "../components/Icons";
 import { useToast } from "../components/Toast";
 import {
+  ConfirmDialog,
   CopyButton,
   CountdownPill,
   DonationStepper,
@@ -46,7 +47,9 @@ export default function NgoDashboard({ token, onAuthError }) {
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
   const [rejecting, setRejecting] = useState(false);
-
+  const [unclaimTarget, setUnclaimTarget] = useState(null);
+  const [unclaiming, setUnclaiming] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [orgForm, setOrgForm] = useState({
     name: "",
     address: "",
@@ -227,6 +230,105 @@ export default function NgoDashboard({ token, onAuthError }) {
       setRejecting(false);
     }
   }
+
+  async function handleUnclaim() {
+    if (!unclaimTarget) return;
+    setUnclaiming(true);
+    try {
+      await apiRequest(`/donations/${unclaimTarget.id}/unclaim`, {
+        method: "POST",
+        token,
+      });
+      toast.info(`Gave up claim for "${unclaimTarget.title}"`);
+      setUnclaimTarget(null);
+      await load(true);
+    } catch (err) {
+      if (err.status === 401) {
+        onAuthError?.();
+        return;
+      }
+      toast.error(err.message);
+      setUnclaimTarget(null);
+      await load(true);
+    } finally {
+      setUnclaiming(false);
+    }
+  }
+
+  function startEdit() {
+    setOrgForm({
+      name: org.name,
+      address: org.address,
+      latitude: String(org.latitude),
+      longitude: String(org.longitude),
+      capacity: String(org.capacity),
+      accepted_food: org.accepted_food,
+    });
+    setEditing(true);
+  }
+
+  async function saveProfile(e) {
+    e.preventDefault();
+    try {
+      await apiRequest("/organisations/me", {
+        method: "PUT",
+        token,
+        body: {
+          ...orgForm,
+          latitude: Number(orgForm.latitude),
+          longitude: Number(orgForm.longitude),
+          capacity: Number(orgForm.capacity),
+        },
+      });
+      toast.success("Profile updated");
+      setEditing(false);
+      await load(true);
+    } catch (err) {
+      if (err.status === 401) onAuthError?.();
+      else toast.error(err.message);
+    }
+  }
+
+  const editModal = (
+    <Modal
+      open={editing}
+      onClose={() => setEditing(false)}
+      title="Edit profile"
+      subtitle="Changing name or location needs approval again"
+      width="md"
+    >
+      <form onSubmit={saveProfile}>
+        {["name", "address", "latitude", "longitude", "capacity"].map((key) => (
+          <div className="field" key={key}>
+            <label>{key}</label>
+            <input
+              className="input"
+              type={["name", "address"].includes(key) ? "text" : "number"}
+              step={key === "capacity" ? "1" : "any"}
+              value={orgForm[key]}
+              onChange={(e) => setOrgForm((p) => ({ ...p, [key]: e.target.value }))}
+              required
+            />
+          </div>
+        ))}
+        <div className="field">
+          <label>accepted food</label>
+          <select
+            className="input"
+            value={orgForm.accepted_food}
+            onChange={(e) => setOrgForm((p) => ({ ...p, accepted_food: e.target.value }))}
+          >
+            <option value="veg">Veg</option>
+            <option value="non_veg">Non-veg</option>
+            <option value="both">Both</option>
+          </select>
+        </div>
+        <button type="submit" className="btn btn--primary">
+          Save
+        </button>
+      </form>
+    </Modal>
+  );
 
   if (loading && org === undefined) {
     return (
@@ -416,15 +518,20 @@ export default function NgoDashboard({ token, onAuthError }) {
             <h1 className="page-title">{org.name}</h1>
             <p className="page-subtitle">Organisation verification status</p>
           </div>
-          <button
-            type="button"
-            className="btn btn--ghost"
-            onClick={() => load(true)}
-            disabled={refreshing}
-          >
-            <IconRefresh size={15} className={refreshing ? "spin" : ""} />
-            Refresh status
-          </button>
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+            <button type="button" className="btn btn--soft btn--sm" onClick={startEdit}>
+              Edit profile
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={() => load(true)}
+              disabled={refreshing}
+            >
+              <IconRefresh size={15} className={refreshing ? "spin" : ""} />
+              Refresh status
+            </button>
+          </div>
         </div>
 
         <div className="surface status-hero">
@@ -468,6 +575,8 @@ export default function NgoDashboard({ token, onAuthError }) {
             </div>
           </div>
         </div>
+
+        {editModal}
       </div>
     );
   }
@@ -486,15 +595,20 @@ export default function NgoDashboard({ token, onAuthError }) {
             · Up to <strong>{org.capacity}</strong> meals per batch · {org.address}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn--ghost"
-          onClick={() => load(true)}
-          disabled={refreshing}
-        >
-          <IconRefresh size={15} className={refreshing ? "spin" : ""} />
-          Refresh menu
-        </button>
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+          <button type="button" className="btn btn--soft btn--sm" onClick={startEdit}>
+            Edit profile
+          </button>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            onClick={() => load(true)}
+            disabled={refreshing}
+          >
+            <IconRefresh size={15} className={refreshing ? "spin" : ""} />
+            Refresh menu
+          </button>
+        </div>
       </div>
 
       <section className="kpi-grid">
@@ -708,6 +822,18 @@ export default function NgoDashboard({ token, onAuthError }) {
                         <LiveMap donationId={d.id} token={token} />
                       )}
 
+                {d.status === "claimed" && (
+                  <div className="card-actions">
+                    <button
+                      type="button"
+                      className="btn btn--danger-ghost btn--sm btn--full"
+                      onClick={() => setUnclaimTarget(d)}
+                    >
+                      Give up claim
+                    </button>
+                  </div>
+                )}
+
                 {d.status === "picked_up" && (
                   <div className="card-actions">
                     <button
@@ -800,6 +926,25 @@ export default function NgoDashboard({ token, onAuthError }) {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(unclaimTarget)}
+        title="Give up this claim?"
+        message={
+          unclaimTarget
+            ? `"${unclaimTarget.title}" will be posted again so another NGO can claim it.`
+            : ""
+        }
+        confirmLabel="Give up claim"
+        tone="danger"
+        loading={unclaiming}
+        onConfirm={handleUnclaim}
+        onClose={() => {
+          if (!unclaiming) setUnclaimTarget(null);
+        }}
+      />
+
+      {editModal}
     </div>
   );
 }

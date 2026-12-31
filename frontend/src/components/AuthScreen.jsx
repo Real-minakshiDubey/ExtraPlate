@@ -187,15 +187,14 @@ export default function AuthScreen({ onAuthenticated, backendStatus }) {
 
         <div className="auth-hero-body">
           <div className="eyebrow">
-            <span>🍛</span>
-            Fresh food, zero waste, big smiles
+            <span>Real-time food redistribution</span>
           </div>
           <h1 className="hero-title">
-            Every extra plate is a <em>warm hug</em> waiting to happen.
+            Surplus meals, delivered <em>fresh and local</em>.
           </h1>
           <p className="hero-copy">
-            Connect cozy local kitchens, verified NGOs, and friendly volunteers so delicious
-            surplus meals reach happy tables while they&apos;re still fresh.
+            Connect restaurants, verified NGOs, and vetted volunteers so surplus food reaches
+            neighborhood communities safely before its deadline.
           </p>
 
           {/* Cute realistic floating food rescue cards */}
@@ -240,13 +239,13 @@ export default function AuthScreen({ onAuthenticated, backendStatus }) {
 
           <div className="auth-header">
             <span className="auth-greeting-chip">
-              {mode === "login" ? "👋 Welcome back" : "✨ Pull up a chair"}
+              {mode === "login" ? "Welcome back" : "Create an account"}
             </span>
-            <h2>{mode === "login" ? "Sign in to ExtraPlate" : "Join our food family"}</h2>
+            <h2>{mode === "login" ? "Sign in to ExtraPlate" : "Join ExtraPlate"}</h2>
             <p>
               {mode === "login"
-                ? "Hop into your kitchen, NGO, volunteer, or admin board."
-                : "Pick your role and start rescuing fresh meals today."}
+                ? "Access your donor, NGO, volunteer, or admin workspace."
+                : "Choose your role to start sharing or delivering surplus meals."}
             </p>
           </div>
 

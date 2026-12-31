@@ -1,3 +1,5 @@
+from collections import defaultdict
+from threading import Lock
 from typing import Literal
 import os
 from datetime import datetime, timedelta, timezone
@@ -13,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import engine
-from app.models import Role, User
+from app.models import Role, User, VolunteerStatus
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 password_hash = PasswordHash.recommended()
@@ -31,6 +33,7 @@ class UserOut(BaseModel):
     name: str
     email: EmailStr
     role: Role
+    volunteer_status: VolunteerStatus
 
 
 @router.post("/register", response_model=UserOut, status_code=201)
@@ -59,14 +62,48 @@ class LoginIn(BaseModel):
     password: str = Field(max_length=128)
 
 
+# In-memory failed login tracker: assumes a single server process.
+# In a multi-worker deployment, replace with a shared store (e.g. Redis or DB).
+MAX_FAILED_LOGINS = 5
+LOGIN_WINDOW = timedelta(minutes=15)
+_failed_logins: dict[str, list[datetime]] = defaultdict(list)
+_failed_logins_lock = Lock()
+
+
+def _prune_attempts(email: str, now: datetime) -> list[datetime]:
+    cutoff = now - LOGIN_WINDOW
+    recent = [ts for ts in _failed_logins[email] if ts > cutoff]
+    if recent:
+        _failed_logins[email] = recent
+    else:
+        _failed_logins.pop(email, None)
+    return recent
+
+
 @router.post("/login")
 def login(data: LoginIn):
+    email = data.email.lower()
+    now = datetime.now(timezone.utc)
+    with _failed_logins_lock:
+        if len(_prune_attempts(email, now)) >= MAX_FAILED_LOGINS:
+            raise HTTPException(
+                429,
+                "Too many failed login attempts. Please try again in 15 minutes.",
+            )
+
     with Session(engine) as db:
-        user = db.scalar(select(User).where(User.email == data.email.lower()))
+        user = db.scalar(select(User).where(User.email == email))
     if not user or not password_hash.verify(data.password, user.password_hash):
+        with _failed_logins_lock:
+            _prune_attempts(email, now)
+            _failed_logins[email].append(now)
         raise HTTPException(401, "Wrong email or password")
+
+    with _failed_logins_lock:
+        _failed_logins.pop(email, None)
+
     token = jwt.encode(
-        {"sub": str(user.id), "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
+        {"sub": str(user.id), "exp": now + timedelta(hours=1)},
         SECRET_KEY,
         algorithm="HS256",
     )

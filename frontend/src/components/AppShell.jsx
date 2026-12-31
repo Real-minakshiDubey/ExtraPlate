@@ -86,9 +86,9 @@ export default function AppShell({ user, backendStatus, onLogout, children }) {
 
       <footer className="app-footer">
         <div className="app-footer-inner">
-          <span>🍽️ Made for sharing good food</span>
+          <span>ExtraPlate Food Rescue</span>
           <span className="footer-sep">·</span>
-          <span>25 km neighborhood matching</span>
+          <span>25 km radius matching</span>
           <span className="footer-sep">·</span>
           <span>{user.email}</span>
         </div>

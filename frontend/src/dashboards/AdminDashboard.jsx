@@ -27,21 +27,34 @@ export default function AdminDashboard({ token, onAuthError }) {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [actingId, setActingId] = useState(null);
+  const [pendingVolunteers, setPendingVolunteers] = useState([]);
+  const [actingVolunteerId, setActingVolunteerId] = useState(null);
+  const [stuckDeliveries, setStuckDeliveries] = useState([]);
+  const [stuckReasons, setStuckReasons] = useState({});
+  const [actingStuckId, setActingStuckId] = useState(null);
+  const [lockedPickups, setLockedPickups] = useState([]);
+  const [resettingId, setResettingId] = useState(null);
 
   const load = useCallback(
     async (silent = false) => {
       if (silent) setRefreshing(true);
       try {
-        const [pending, approved, rejected] = await Promise.all([
+        const [pending, approved, rejected, vols, stuck, locked] = await Promise.all([
           apiRequest("/admin/organisations?status=pending", { token }),
           apiRequest("/admin/organisations?status=approved", { token }),
           apiRequest("/admin/organisations?status=rejected", { token }),
+          apiRequest("/admin/volunteers?status=pending", { token }),
+          apiRequest("/donations/admin/stuck-deliveries", { token }),
+          apiRequest("/pickups/admin/locked", { token }),
         ]);
         setOrgsByStatus({
           pending: Array.isArray(pending) ? pending : [],
           approved: Array.isArray(approved) ? approved : [],
           rejected: Array.isArray(rejected) ? rejected : [],
         });
+        setPendingVolunteers(Array.isArray(vols) ? vols : []);
+        setStuckDeliveries(Array.isArray(stuck) ? stuck : []);
+        setLockedPickups(Array.isArray(locked) ? locked : []);
 
         apiRequest("/health/db")
           .then((h) => setDbHealth({ ok: true, postgis: h.postgis }))
@@ -63,14 +76,20 @@ export default function AdminDashboard({ token, onAuthError }) {
       apiRequest("/admin/organisations?status=pending", { token }),
       apiRequest("/admin/organisations?status=approved", { token }),
       apiRequest("/admin/organisations?status=rejected", { token }),
+      apiRequest("/admin/volunteers?status=pending", { token }),
+      apiRequest("/donations/admin/stuck-deliveries", { token }),
+      apiRequest("/pickups/admin/locked", { token }),
     ])
-      .then(([pending, approved, rejected]) => {
+      .then(([pending, approved, rejected, vols, stuck, locked]) => {
         if (cancelled) return;
         setOrgsByStatus({
           pending: Array.isArray(pending) ? pending : [],
           approved: Array.isArray(approved) ? approved : [],
           rejected: Array.isArray(rejected) ? rejected : [],
         });
+        setPendingVolunteers(Array.isArray(vols) ? vols : []);
+        setStuckDeliveries(Array.isArray(stuck) ? stuck : []);
+        setLockedPickups(Array.isArray(locked) ? locked : []);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -124,6 +143,73 @@ export default function AdminDashboard({ token, onAuthError }) {
       else toast.error(err.message);
     } finally {
       setActingId(null);
+    }
+  }
+
+  async function updateVolunteerStatus(vol, status) {
+    setActingVolunteerId(vol.id);
+    try {
+      await apiRequest(`/admin/volunteers/${vol.id}`, {
+        method: "PATCH",
+        token,
+        body: { status },
+      });
+      toast.success(
+        status === "approved"
+          ? `${vol.name} is now an approved volunteer!`
+          : `${vol.name} marked as rejected`
+      );
+      await load(true);
+    } catch (err) {
+      if (err.status === 401) onAuthError?.();
+      else toast.error(err.message);
+    } finally {
+      setActingVolunteerId(null);
+    }
+  }
+
+  async function closeStuckDelivery(donation) {
+    const reason = (stuckReasons[donation.id] || "").trim();
+    if (reason.length < 5 || reason.length > 300) {
+      toast.error("Please enter a reason between 5 and 300 characters.");
+      return;
+    }
+    setActingStuckId(donation.id);
+    try {
+      await apiRequest(`/donations/admin/stuck-deliveries/${donation.id}/reject`, {
+        method: "POST",
+        token,
+        body: { reason },
+      });
+      toast.success(`Closed stuck delivery "${donation.title}" as rejected`);
+      setStuckReasons((prev) => {
+        const next = { ...prev };
+        delete next[donation.id];
+        return next;
+      });
+      await load(true);
+    } catch (err) {
+      if (err.status === 401) onAuthError?.();
+      else toast.error(err.message);
+    } finally {
+      setActingStuckId(null);
+    }
+  }
+
+  async function resetOtpAttempts(pickup) {
+    setResettingId(pickup.donation_id);
+    try {
+      await apiRequest(`/pickups/admin/${pickup.donation_id}/reset-attempts`, {
+        method: "POST",
+        token,
+      });
+      toast.success(`Reset OTP attempts for "${pickup.title}"`);
+      await load(true);
+    } catch (err) {
+      if (err.status === 401) onAuthError?.();
+      else toast.error(err.message);
+    } finally {
+      setResettingId(null);
     }
   }
 
@@ -306,6 +392,143 @@ export default function AdminDashboard({ token, onAuthError }) {
           ))}
         </div>
       )}
+
+      <section className="surface" style={{ marginTop: "2rem", padding: "1.5rem" }}>
+        <div className="surface-head" style={{ marginBottom: "1rem" }}>
+          <h3>Pending Volunteers ({pendingVolunteers.length})</h3>
+          <p>Approve volunteers before they can accept pickups and share live location.</p>
+        </div>
+
+        {pendingVolunteers.length === 0 ? (
+          <p className="page-subtitle" style={{ margin: 0 }}>
+            No pending volunteers right now.
+          </p>
+        ) : (
+          <div className="cards-grid">
+            {pendingVolunteers.map((v) => (
+              <article key={v.id} className="entity-card">
+                <div className="card-top">
+                  <StatusBadge status={v.volunteer_status} />
+                  <span className="card-id">VOL #{v.id}</span>
+                </div>
+                <h3 className="donation-title">{v.name}</h3>
+                <p className="page-subtitle" style={{ margin: "0.25rem 0 0.75rem" }}>
+                  {v.email}
+                </p>
+                <div className="card-actions">
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--sm"
+                    disabled={actingVolunteerId === v.id}
+                    onClick={() => updateVolunteerStatus(v, "approved")}
+                  >
+                    <IconCheck size={14} />
+                    {actingVolunteerId === v.id ? "Updating…" : "Approve"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--danger-ghost btn--sm"
+                    disabled={actingVolunteerId === v.id}
+                    onClick={() => updateVolunteerStatus(v, "rejected")}
+                  >
+                    <IconX size={14} />
+                    Reject
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="surface" style={{ marginTop: "2rem", padding: "1.5rem" }}>
+        <div className="surface-head" style={{ marginBottom: "1rem" }}>
+          <h3>Stuck Deliveries ({stuckDeliveries.length})</h3>
+          <p>Picked-up donations past their deadline that need admin closure.</p>
+        </div>
+
+        {stuckDeliveries.length === 0 ? (
+          <p className="page-subtitle" style={{ margin: 0 }}>
+            No stuck deliveries right now.
+          </p>
+        ) : (
+          <div className="cards-grid">
+            {stuckDeliveries.map((d) => (
+              <article key={d.id} className="entity-card">
+                <div className="card-top">
+                  <StatusBadge status={d.status} />
+                  <span className="card-id">#{d.id}</span>
+                </div>
+                <h3 className="donation-title">{d.title}</h3>
+                <p className="page-subtitle" style={{ margin: "0.25rem 0 0.75rem" }}>
+                  {d.quantity} meals · {d.address}
+                </p>
+                <div className="field">
+                  <input
+                    className="input"
+                    type="text"
+                    minLength={5}
+                    maxLength={300}
+                    placeholder="Reason for rejecting (min 5 chars)"
+                    value={stuckReasons[d.id] || ""}
+                    onChange={(e) =>
+                      setStuckReasons((prev) => ({ ...prev, [d.id]: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="card-actions">
+                  <button
+                    type="button"
+                    className="btn btn--danger btn--sm"
+                    disabled={actingStuckId === d.id}
+                    onClick={() => closeStuckDelivery(d)}
+                  >
+                    {actingStuckId === d.id ? "Closing…" : "Close as rejected"}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="surface" style={{ marginTop: "2rem", padding: "1.5rem" }}>
+        <div className="surface-head" style={{ marginBottom: "1rem" }}>
+          <h3>Locked Pickups — OTP ({lockedPickups.length})</h3>
+          <p>Pickups locked after 5 wrong OTP attempts.</p>
+        </div>
+
+        {lockedPickups.length === 0 ? (
+          <p className="page-subtitle" style={{ margin: 0 }}>
+            No locked pickups right now.
+          </p>
+        ) : (
+          <div className="cards-grid">
+            {lockedPickups.map((p) => (
+              <article key={p.donation_id} className="entity-card">
+                <div className="card-top">
+                  <StatusBadge status={p.status} />
+                  <span className="card-id">#{p.donation_id}</span>
+                </div>
+                <h3 className="donation-title">{p.title}</h3>
+                <p className="page-subtitle" style={{ margin: "0.25rem 0 0.75rem" }}>
+                  {p.attempts} failed attempts · Volunteer #{p.volunteer_id}
+                </p>
+                <div className="card-actions">
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--sm"
+                    disabled={resettingId === p.donation_id}
+                    onClick={() => resetOtpAttempts(p)}
+                  >
+                    {resettingId === p.donation_id ? "Resetting…" : "Reset attempts"}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

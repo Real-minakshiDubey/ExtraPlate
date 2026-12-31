@@ -24,6 +24,7 @@ import LiveMap from "../components/LiveMap";
 
 export default function VolunteerDashboard({ token, userName, onAuthError }) {
   const toast = useToast();
+  const [volunteerStatus, setVolunteerStatus] = useState(null);
   const [openPickups, setOpenPickups] = useState([]);
   const [myPickups, setMyPickups] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -40,12 +41,17 @@ export default function VolunteerDashboard({ token, userName, onAuthError }) {
     async (silent = false) => {
       if (silent) setRefreshing(true);
       try {
-        const [openData, mineData] = await Promise.all([
-          apiRequest("/pickups/open", { token }),
-          apiRequest("/pickups/mine", { token }),
-        ]);
-        setOpenPickups(Array.isArray(openData) ? openData : []);
-        setMyPickups(Array.isArray(mineData) ? mineData : []);
+        const me = await apiRequest("/auth/me", { token });
+        const status = me?.volunteer_status || "pending";
+        setVolunteerStatus(status);
+        if (status === "approved") {
+          const [openData, mineData] = await Promise.all([
+            apiRequest("/pickups/open", { token }),
+            apiRequest("/pickups/mine", { token }),
+          ]);
+          setOpenPickups(Array.isArray(openData) ? openData : []);
+          setMyPickups(Array.isArray(mineData) ? mineData : []);
+        }
       } catch (err) {
         if (err.status === 401) onAuthError?.();
         else toast.error(err.message);
@@ -59,23 +65,30 @@ export default function VolunteerDashboard({ token, userName, onAuthError }) {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      apiRequest("/pickups/open", { token }),
-      apiRequest("/pickups/mine", { token }),
-    ])
-      .then(([openData, mineData]) => {
+    async function init() {
+      try {
+        const me = await apiRequest("/auth/me", { token });
         if (cancelled) return;
-        setOpenPickups(Array.isArray(openData) ? openData : []);
-        setMyPickups(Array.isArray(mineData) ? mineData : []);
-      })
-      .catch((err) => {
+        const status = me?.volunteer_status || "pending";
+        setVolunteerStatus(status);
+        if (status === "approved") {
+          const [openData, mineData] = await Promise.all([
+            apiRequest("/pickups/open", { token }),
+            apiRequest("/pickups/mine", { token }),
+          ]);
+          if (cancelled) return;
+          setOpenPickups(Array.isArray(openData) ? openData : []);
+          setMyPickups(Array.isArray(mineData) ? mineData : []);
+        }
+      } catch (err) {
         if (cancelled) return;
         if (err.status === 401) onAuthError?.();
         else toast.error(err.message);
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setLoading(false);
-      });
+      }
+    }
+    init();
     return () => {
       cancelled = true;
     };
@@ -177,6 +190,61 @@ export default function VolunteerDashboard({ token, userName, onAuthError }) {
   }
 
   const firstName = (userName || "").split(" ")[0] || "Hero";
+
+  if (loading && volunteerStatus === null) {
+    return (
+      <div className="dashboard">
+        <div className="page-head">
+          <div>
+            <h1 className="page-title">Food Hero Dispatch</h1>
+            <p className="page-subtitle">Checking your volunteer status…</p>
+          </div>
+        </div>
+        <SkeletonCards count={3} />
+      </div>
+    );
+  }
+
+  if (volunteerStatus !== "approved") {
+    return (
+      <div className="dashboard">
+        <div className="page-head">
+          <div>
+            <h1 className="page-title">Welcome, {firstName}</h1>
+            <p className="page-subtitle">Volunteer approval status</p>
+          </div>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            onClick={() => load(true)}
+            disabled={refreshing}
+          >
+            <IconRefresh size={15} className={refreshing ? "spin" : ""} />
+            Refresh status
+          </button>
+        </div>
+
+        <div className="surface status-hero">
+          <div className={`status-hero-icon is-${volunteerStatus || "pending"}`}>
+            <span className="status-hero-emoji">
+              {volunteerStatus === "rejected" ? "💌" : "⏳"}
+            </span>
+          </div>
+          <StatusBadge status={volunteerStatus || "pending"} />
+          <h2>
+            {volunteerStatus === "rejected"
+              ? "Your volunteer account was not approved"
+              : "Waiting for admin approval"}
+          </h2>
+          <p>
+            {volunteerStatus === "rejected"
+              ? "Please contact the platform administrator if you have any questions."
+              : "Once an admin approves your account, open pickups and delivery tools will appear right here."}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="dashboard">

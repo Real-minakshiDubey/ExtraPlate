@@ -13,6 +13,11 @@ class Role(str, enum.Enum):
     volunteer = "volunteer"
     admin = "admin"
 
+class VolunteerStatus(str, enum.Enum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+
 class User(Base):
     __tablename__ = "users"
 
@@ -21,6 +26,10 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[Role]
+    volunteer_status: Mapped[VolunteerStatus] = mapped_column(
+        default=VolunteerStatus.pending,
+        server_default=VolunteerStatus.pending.value,
+    )
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 class OrgStatus(str, enum.Enum):
@@ -66,6 +75,7 @@ class Donation(Base):
     latitude: Mapped[float]
     longitude: Mapped[float]
     status: Mapped[DonationStatus] = mapped_column(default=DonationStatus.posted)
+    reject_reason: Mapped[str | None] = mapped_column(String(300))
 
 
 class Claim(Base):
@@ -76,4 +86,19 @@ class Claim(Base):
     organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id"))
     claimed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now())
-    
+
+
+class Pickup(Base):
+    __tablename__ = "pickups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    donation_id: Mapped[int] = mapped_column(ForeignKey("donations.id"), unique=True)
+    volunteer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    assigned_at: Mapped[datetime] = mapped_column(
+    DateTime(timezone=True), server_default=func.now())
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    picked_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lat: Mapped[float | None]
+    lng: Mapped[float | None]
+    location_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
