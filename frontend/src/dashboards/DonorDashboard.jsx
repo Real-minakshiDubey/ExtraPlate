@@ -21,13 +21,13 @@ import {
   FoodThumb,
   FoodTypeBadge,
   KpiCard,
-  LocationButton,
   Modal,
   SkeletonCards,
   StatusBadge,
   StorageBadge,
 } from "../components/Ui";
 import LiveMap from "../components/LiveMap";
+import LocationPicker from "../components/LocationPicker";
 
 const STATUS_FILTERS = [
   { id: "all", label: "All" },
@@ -143,6 +143,17 @@ export default function DonorDashboard({ token, userName, onAuthError }) {
 
   async function handlePost(e) {
     e.preventDefault();
+    const latNum = Number(form.latitude);
+    const lngNum = Number(form.longitude);
+    if (
+      form.latitude === "" ||
+      form.longitude === "" ||
+      !Number.isFinite(latNum) ||
+      !Number.isFinite(lngNum)
+    ) {
+      toast.error("Please select a pickup location on the map before submitting.");
+      return;
+    }
     setSubmitting(true);
     try {
       const payload = {
@@ -153,8 +164,8 @@ export default function DonorDashboard({ token, userName, onAuthError }) {
         prepared_at: new Date(form.prepared_at).toISOString(),
         deadline: new Date(form.deadline).toISOString(),
         address: form.address.trim(),
-        latitude: Number(form.latitude),
-        longitude: Number(form.longitude),
+        latitude: latNum,
+        longitude: lngNum,
       };
       await apiRequest("/donations", { method: "POST", body: payload, token });
       toast.success("Fresh batch posted! Nearby NGOs can claim it now 🍱");
@@ -418,17 +429,7 @@ export default function DonorDashboard({ token, userName, onAuthError }) {
               </div>
 
               <div className="field span-2">
-                <div className="label-row">
-                  <label htmlFor="d-address">Pickup address</label>
-                  <LocationButton
-                    onLocate={(lat, lng) => {
-                      updateField("latitude", String(lat));
-                      updateField("longitude", String(lng));
-                      toast.success("Location pinned! 📍");
-                    }}
-                    onError={(msg) => toast.error(msg)}
-                  />
-                </div>
+                <label htmlFor="d-address">Pickup address</label>
                 <input
                   id="d-address"
                   className="input"
@@ -441,35 +442,14 @@ export default function DonorDashboard({ token, userName, onAuthError }) {
                 />
               </div>
 
-              <div className="field">
-                <label htmlFor="d-lat">Latitude</label>
-                <input
-                  id="d-lat"
-                  type="number"
-                  step="any"
-                  min={-90}
-                  max={90}
-                  className="input input--mono"
-                  placeholder="e.g. 28.6139"
-                  value={form.latitude}
-                  onChange={(e) => updateField("latitude", e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="d-lng">Longitude</label>
-                <input
-                  id="d-lng"
-                  type="number"
-                  step="any"
-                  min={-180}
-                  max={180}
-                  className="input input--mono"
-                  placeholder="e.g. 77.2090"
-                  value={form.longitude}
-                  onChange={(e) => updateField("longitude", e.target.value)}
-                  required
+              <div className="field span-2">
+                <label>Pickup location on map</label>
+                <LocationPicker
+                  lat={form.latitude}
+                  lng={form.longitude}
+                  onChange={(lat, lng) =>
+                    setForm((prev) => ({ ...prev, latitude: lat, longitude: lng }))
+                  }
                 />
               </div>
             </div>

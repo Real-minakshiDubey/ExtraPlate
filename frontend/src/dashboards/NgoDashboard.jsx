@@ -22,7 +22,6 @@ import {
   FoodThumb,
   FoodTypeBadge,
   KpiCard,
-  LocationButton,
   Modal,
   OrgStepper,
   SkeletonCards,
@@ -30,6 +29,7 @@ import {
   StorageBadge,
 } from "../components/Ui";
 import LiveMap from "../components/LiveMap";
+import LocationPicker from "../components/LocationPicker";
 
 export default function NgoDashboard({ token, onAuthError }) {
   const toast = useToast();
@@ -139,6 +139,17 @@ export default function NgoDashboard({ token, onAuthError }) {
 
   async function handleSubmitOrg(e) {
     e.preventDefault();
+    const latNum = Number(orgForm.latitude);
+    const lngNum = Number(orgForm.longitude);
+    if (
+      orgForm.latitude === "" ||
+      orgForm.longitude === "" ||
+      !Number.isFinite(latNum) ||
+      !Number.isFinite(lngNum)
+    ) {
+      toast.error("Please select your organisation location on the map before submitting.");
+      return;
+    }
     setSubmittingOrg(true);
     try {
       await apiRequest("/organisations", {
@@ -147,8 +158,8 @@ export default function NgoDashboard({ token, onAuthError }) {
         body: {
           name: orgForm.name.trim(),
           address: orgForm.address.trim(),
-          latitude: Number(orgForm.latitude),
-          longitude: Number(orgForm.longitude),
+          latitude: latNum,
+          longitude: lngNum,
           capacity: Number(orgForm.capacity),
           accepted_food: orgForm.accepted_food,
         },
@@ -269,14 +280,25 @@ export default function NgoDashboard({ token, onAuthError }) {
 
   async function saveProfile(e) {
     e.preventDefault();
+    const latNum = Number(orgForm.latitude);
+    const lngNum = Number(orgForm.longitude);
+    if (
+      orgForm.latitude === "" ||
+      orgForm.longitude === "" ||
+      !Number.isFinite(latNum) ||
+      !Number.isFinite(lngNum)
+    ) {
+      toast.error("Please select your organisation location on the map before saving.");
+      return;
+    }
     try {
       await apiRequest("/organisations/me", {
         method: "PUT",
         token,
         body: {
           ...orgForm,
-          latitude: Number(orgForm.latitude),
-          longitude: Number(orgForm.longitude),
+          latitude: latNum,
+          longitude: lngNum,
           capacity: Number(orgForm.capacity),
         },
       });
@@ -298,19 +320,37 @@ export default function NgoDashboard({ token, onAuthError }) {
       width="md"
     >
       <form onSubmit={saveProfile}>
-        {["name", "address", "latitude", "longitude", "capacity"].map((key) => (
+        {["name", "address"].map((key) => (
           <div className="field" key={key}>
             <label>{key}</label>
             <input
               className="input"
-              type={["name", "address"].includes(key) ? "text" : "number"}
-              step={key === "capacity" ? "1" : "any"}
+              type="text"
               value={orgForm[key]}
               onChange={(e) => setOrgForm((p) => ({ ...p, [key]: e.target.value }))}
               required
             />
           </div>
         ))}
+        <div className="field">
+          <label>Location on map</label>
+          <LocationPicker
+            lat={orgForm.latitude}
+            lng={orgForm.longitude}
+            onChange={(lat, lng) => setOrgForm((p) => ({ ...p, latitude: lat, longitude: lng }))}
+          />
+        </div>
+        <div className="field">
+          <label>capacity</label>
+          <input
+            className="input"
+            type="number"
+            step="1"
+            value={orgForm.capacity}
+            onChange={(e) => setOrgForm((p) => ({ ...p, capacity: e.target.value }))}
+            required
+          />
+        </div>
         <div className="field">
           <label>accepted food</label>
           <select
@@ -381,20 +421,7 @@ export default function NgoDashboard({ token, onAuthError }) {
               </div>
 
               <div className="field span-2">
-                <div className="label-row">
-                  <label htmlFor="o-address">Drop-off address</label>
-                  <LocationButton
-                    onLocate={(lat, lng) => {
-                      setOrgForm((p) => ({
-                        ...p,
-                        latitude: String(lat),
-                        longitude: String(lng),
-                      }));
-                      toast.success("Location pinned! 📍");
-                    }}
-                    onError={(msg) => toast.error(msg)}
-                  />
-                </div>
+                <label htmlFor="o-address">Drop-off address</label>
                 <input
                   id="o-address"
                   className="input"
@@ -407,35 +434,18 @@ export default function NgoDashboard({ token, onAuthError }) {
                 />
               </div>
 
-              <div className="field">
-                <label htmlFor="o-lat">Latitude</label>
-                <input
-                  id="o-lat"
-                  type="number"
-                  step="any"
-                  min={-90}
-                  max={90}
-                  className="input input--mono"
-                  placeholder="e.g. 28.6139"
-                  value={orgForm.latitude}
-                  onChange={(e) => setOrgForm((p) => ({ ...p, latitude: e.target.value }))}
-                  required
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="o-lng">Longitude</label>
-                <input
-                  id="o-lng"
-                  type="number"
-                  step="any"
-                  min={-180}
-                  max={180}
-                  className="input input--mono"
-                  placeholder="e.g. 77.2090"
-                  value={orgForm.longitude}
-                  onChange={(e) => setOrgForm((p) => ({ ...p, longitude: e.target.value }))}
-                  required
+              <div className="field span-2">
+                <label>Drop-off location on map</label>
+                <LocationPicker
+                  lat={orgForm.latitude}
+                  lng={orgForm.longitude}
+                  onChange={(lat, lng) =>
+                    setOrgForm((p) => ({
+                      ...p,
+                      latitude: lat,
+                      longitude: lng,
+                    }))
+                  }
                 />
               </div>
 

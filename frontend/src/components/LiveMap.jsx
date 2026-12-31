@@ -87,6 +87,24 @@ export default function LiveMap({ donationId, token, isVolunteer = false }) {
 
   const target = info && (info.status === "assigned" ? info.donor : info.ngo);
 
+    function useGps() {
+    if (!navigator.geolocation) return setMessage("GPS not supported");
+    setMessage("Finding you…");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        change.current(coords.latitude.toFixed(6), coords.longitude.toFixed(6));
+        const metres = Math.round(coords.accuracy);
+        setMessage(
+          metres > 100
+            ? `Only accurate to about ${metres} m. Please drag the pin.`
+            : `Accurate to about ${metres} m. Check the pin.`
+        );
+      },
+      () => setMessage("Could not get location. Allow access or use the map."),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  }
+
   return (
     <div>
       <div ref={box} style={{ height: 250, isolation: "isolate" }} />
@@ -96,6 +114,7 @@ export default function LiveMap({ donationId, token, isVolunteer = false }) {
       {(error || gpsError) && <p>{gpsError || error}</p>}
       {isVolunteer && (
         <div className="card-actions">
+          <button type="button" className="btn btn--soft" onClick={useGps}>Use GPS</button>
           <button type="button" className="btn btn--soft btn--sm"
                   onClick={() => setSharing(!sharing)}>
             {sharing ? "Stop sharing" : "Share my location"}

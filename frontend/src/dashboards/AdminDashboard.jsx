@@ -362,6 +362,18 @@ export default function AdminDashboard({ token, onAuthError }) {
                 <div className="mono-coord">
                   GPS: {o.latitude.toFixed(4)}, {o.longitude.toFixed(4)}
                 </div>
+                {o.status === "pending" && o.latitude != null && o.longitude != null && (
+                  <a
+                    href={`https://www.google.com/maps?q=${o.latitude},${o.longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="copy-btn"
+                    style={{ alignSelf: "flex-start", marginTop: "0.25rem" }}
+                  >
+                    <IconExternalLink size={13} />
+                    Check location on map
+                  </a>
+                )}
               </div>
 
               <div className="card-actions">
